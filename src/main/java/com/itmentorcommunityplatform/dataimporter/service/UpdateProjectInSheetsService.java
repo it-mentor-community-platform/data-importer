@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 @Slf4j
 @Service
@@ -38,12 +39,12 @@ public class UpdateProjectInSheetsService {
 
         String spreadsheetId = props.getProjectSpreadsheetId();
 
-        Map<String, List<List<Object>>> projectsUpdates = buildProjectUpdates(event, spreadsheetId);
-        if (projectsUpdates == null) {
+        Optional<Map<String, List<List<Object>>>> projectsUpdates = buildProjectUpdates(event, spreadsheetId);
+        if (projectsUpdates.isEmpty()) {
             return;
         }
 
-        Map<String, List<List<Object>>> allUpdates = buildAllUpdates(event, spreadsheetId, projectsUpdates);
+        Map<String, List<List<Object>>> allUpdates = buildAllUpdates(event, spreadsheetId, projectsUpdates.get());
 
         googleSheetsClient.updateRanges(spreadsheetId, allUpdates);
         log.info("Successfully updated {} ranges for project implementation by ID {}", allUpdates.size(), event.id());
@@ -63,7 +64,7 @@ public class UpdateProjectInSheetsService {
         return allUpdates;
     }
 
-    private Map<String, List<List<Object>>> buildProjectUpdates(ProjectUpdatedEvent event, String spreadsheetId) {
+    private Optional<Map<String, List<List<Object>>>> buildProjectUpdates(ProjectUpdatedEvent event, String spreadsheetId) {
         List<List<Object>> rows = readSheet(PROJECTS_LIST_RANGE_FOR_READ, spreadsheetId);
 
         boolean hasPreviousUrl = false;
@@ -91,11 +92,11 @@ public class UpdateProjectInSheetsService {
 
         if (!hasPreviousUrl) {
             logProjectUpdateStatus(event.id(), hasActualUrl);
-            return null;
+            return Optional.empty();
         }
 
         log.info("Found {} rows to update in Projects sheet", updates.size());
-        return updates;
+        return Optional.of(updates);
     }
 
     private void logProjectUpdateStatus(Long projectId, boolean hasActualUrl) {
