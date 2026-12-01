@@ -91,21 +91,17 @@ public class UpdateProjectInSheetsService {
         }
 
         if (!hasPreviousUrl) {
-            logProjectUpdateStatus(event.id(), hasActualUrl);
+            if (hasActualUrl) {
+                log.info("Project implementation {} has already been updated in Projects sheet", event.id());
+            } else {
+                log.warn("Neither previous nor actual repository URL found in Projects sheet for project {}", event.id());
+            }
+
             return Optional.empty();
         }
 
         log.info("Found {} rows to update in Projects sheet", updates.size());
         return Optional.of(updates);
-    }
-
-    private void logProjectUpdateStatus(Long projectId, boolean hasActualUrl) {
-        if (hasActualUrl) {
-            log.info("Project implementation {} has already been updated in Projects sheet", projectId);
-            return;
-        }
-
-        log.warn("Neither previous nor actual repository URL found in Projects sheet for project {}", projectId);
     }
 
     private Map<String, List<List<Object>>> buildUpdatesForList(String readRange, String updateRangeTemplate,
