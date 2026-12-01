@@ -21,6 +21,7 @@ spring:
       group-id: data-importer-cg
     topic:
       projects-project-created: staging.projects.project.created
+      projects-project-updated: staging.projects.project.updated
       reviews-review-created: staging.reviews.review.created
 
 server:
