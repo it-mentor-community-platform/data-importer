@@ -110,6 +110,7 @@ public class QuestionImportService implements ImportCommand {
 
         String specialization = source.getSpecialization();
         String spreadsheetId = source.getSpreadsheetId();
+        Boolean hasHeaderRow = source.isHasHeaderRow();
 
         boolean allSheetsRead = true;
 
@@ -131,7 +132,7 @@ public class QuestionImportService implements ImportCommand {
 
         for (String sheetName : questionSheets) {
             try {
-                importSheet(execution, spreadsheetId, specialization, sheetName, categoryUrls);
+                importSheet(execution, spreadsheetId, specialization, sheetName, categoryUrls, hasHeaderRow);
             } catch (Exception e) {
                 allSheetsRead = false;
                 log.error("Failed to import sheet={}, specialization={}", sheetName, specialization, e);
@@ -162,8 +163,8 @@ public class QuestionImportService implements ImportCommand {
                              String spreadsheetId,
                              String specialization,
                              String sheetName,
-                             Map<String, String> categoryUrls)
-            throws IOException {
+                             Map<String, String> categoryUrls,
+                             Boolean hasHeaderRow) throws IOException {
         String category = sheetName.substring(ANSWERS_SHEET_PREFIX.length());
         String categoryUrl = categoryUrls.get(normalize(category));
 
@@ -181,9 +182,10 @@ public class QuestionImportService implements ImportCommand {
             return;
         }
 
+        int firstDataRow = hasHeaderRow ? 1 : 0;
         int questionNumber = 0;
 
-        for (int i = 1; i < rows.size(); i++) {
+        for (int i = firstDataRow; i < rows.size(); i++) {
             List<Object> row = rows.get(i);
 
             String title = cell(row, 0);

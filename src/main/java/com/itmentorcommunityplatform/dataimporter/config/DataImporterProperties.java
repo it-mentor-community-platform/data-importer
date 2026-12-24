@@ -38,6 +38,7 @@ public class DataImporterProperties {
 
         private String specialization;
         private String spreadsheetId;
+        private boolean hasHeaderRow = true;
     }
 
 }

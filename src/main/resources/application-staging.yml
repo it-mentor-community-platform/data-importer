@@ -39,8 +39,10 @@ dataimporter:
   interview-question-sources:
     - specialization: "Java Backend"
       spreadsheet-id: ${JAVA_SPREADSHEET_ID}
+      has-header-row: true
     - specialization: "Python Backend"
       spreadsheet-id: ${PYTHON_SPREADSHEET_ID}
+      has-header-row: false
 
 management:
   endpoint:
