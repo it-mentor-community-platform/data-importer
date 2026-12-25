@@ -15,7 +15,10 @@ import org.springframework.stereotype.Service;
 
 import javax.annotation.PreDestroy;
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -25,6 +28,10 @@ import java.util.concurrent.Executors;
 public class QuestionImportService implements ImportCommand {
 
     private static final String ANSWERS_SHEET_PREFIX = "Ответы - ";
+    private static final String SUMMARY_SHEET_NAME = "Сводный лист";
+
+    private static final int SUMMARY_URL_COLUMN = 0;
+    private static final int SUMMARY_TITLE_COLUMN = 2;
 
     private final GoogleSheetsClient googleSheetsClient;
     private final DataImporterProperties properties;
@@ -103,6 +110,19 @@ public class QuestionImportService implements ImportCommand {
 
         String specialization = source.getSpecialization();
         String spreadsheetId = source.getSpreadsheetId();
+        Boolean hasHeaderRow = source.isHasHeaderRow();
+
+        boolean allSheetsRead = true;
+
+        Map<String, String> categoryUrls = Map.of();
+        try {
+            categoryUrls = loadCategoryUrls(spreadsheetId);
+            log.info("Loaded {} category links, specialization={}", categoryUrls.size(), specialization);
+        } catch (Exception e) {
+            allSheetsRead = false;
+            log.error("Failed to read summary sheet={}, specialization={}. Questions will be imported without links",
+                    SUMMARY_SHEET_NAME, specialization, e);
+        }
 
         List<String> sheetNames = googleSheetsClient.getSheetNames(spreadsheetId);
 
@@ -110,10 +130,9 @@ public class QuestionImportService implements ImportCommand {
                 .filter(name -> name.startsWith(ANSWERS_SHEET_PREFIX))
                 .toList();
 
-        boolean allSheetsRead = true;
         for (String sheetName : questionSheets) {
             try {
-                importSheet(execution, spreadsheetId, specialization, sheetName);
+                importSheet(execution, spreadsheetId, specialization, sheetName, categoryUrls, hasHeaderRow);
             } catch (Exception e) {
                 allSheetsRead = false;
                 log.error("Failed to import sheet={}, specialization={}", sheetName, specialization, e);
@@ -125,11 +144,35 @@ public class QuestionImportService implements ImportCommand {
         return allSheetsRead;
     }
 
-    private void importSheet(ImportExecution execution, String spreadsheetId, String specialization, String sheetName)
-            throws IOException {
+    private Map<String, String> loadCategoryUrls(String spreadsheetId) throws IOException {
+        List<List<Object>> rows = googleSheetsClient.readSheet(spreadsheetId, SUMMARY_SHEET_NAME);
+
+        Map<String, String> categoryUrls = new HashMap<>();
+        for (List<Object> row : rows) {
+            String url = cell(row, SUMMARY_URL_COLUMN);
+            String category = cell(row, SUMMARY_TITLE_COLUMN);
+
+            if (url.startsWith("http") && !category.isBlank()) {
+                categoryUrls.put(normalize(category), url.endsWith("/") ? url : url + "/");
+            }
+        }
+        return categoryUrls;
+    }
+
+    private void importSheet(ImportExecution execution,
+                             String spreadsheetId,
+                             String specialization,
+                             String sheetName,
+                             Map<String, String> categoryUrls,
+                             Boolean hasHeaderRow) throws IOException {
         String category = sheetName.substring(ANSWERS_SHEET_PREFIX.length());
+        String categoryUrl = categoryUrls.get(normalize(category));
 
         log.info("Importing questions: specialization={}, category={}", specialization, category);
+
+        if (categoryUrl == null) {
+            log.warn("No guide link for category: specialization={}, category={}", specialization, category);
+        }
 
         List<List<Object>> rows = googleSheetsClient
                 .readSheet(spreadsheetId, sheetName);
@@ -139,23 +182,37 @@ public class QuestionImportService implements ImportCommand {
             return;
         }
 
-        for (int i = 1; i < rows.size(); i++) {
+        int firstDataRow = hasHeaderRow ? 1 : 0;
+        int questionNumber = 0;
+
+        for (int i = firstDataRow; i < rows.size(); i++) {
             List<Object> row = rows.get(i);
 
-            if (row == null || row.size() < 2) {
-                log.warn("Skipping invalid row: sheet={}, row={}", sheetName, i + 1);
+            String title = cell(row, 0);
+            if (title.isBlank()) {
+                log.warn("Skipping row without title: sheet={}, row={}", sheetName, i + 1);
                 continue;
             }
 
-            String title = String.valueOf(row.get(0)).trim();
-            String answer = String.valueOf(row.get(1)).trim();
+            questionNumber++;
 
-            if (title.isBlank() || answer.isBlank()) {
-                log.warn("Skipping empty question: sheet={}, row={}", sheetName, i + 1);
+            String answer = cell(row, 1);
+            if (answer.isBlank()) {
+                log.warn("Skipping question without answer: sheet={}, row={}", sheetName, i + 1);
                 continue;
             }
 
-            QuestionUpsertRequestDto requestDto = new QuestionUpsertRequestDto(specialization, category, title, answer);
+            String questionUrl = categoryUrl == null
+                    ? null
+                    : categoryUrl + "#" + buildAnchor(questionNumber, title);
+
+            QuestionUpsertRequestDto requestDto = new QuestionUpsertRequestDto(
+                    specialization,
+                    category,
+                    categoryUrl,
+                    title,
+                    answer,
+                    questionUrl);
 
             try {
                 httpClient.upsertQuestion(requestDto);
@@ -181,5 +238,28 @@ public class QuestionImportService implements ImportCommand {
         log.info("Questions with specialization = {} and category = {} import finished.",
                 specialization,
                 category);
+    }
+
+    private static String buildAnchor(int number, String title) {
+        String slug = title.strip()
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[^\\p{L}\\p{M}\\p{N}\\s_-]", "")
+                .replaceAll("\\s", "-");
+        return number + "-" + slug;
+    }
+
+    private static String normalize(String value) {
+        return value.replace('\u00A0', ' ')
+                .strip()
+                .replaceAll("\\s+", " ")
+                .toLowerCase(Locale.ROOT)
+                .replace('ё', 'е');
+    }
+
+    private static String cell(List<Object> row, int index) {
+        if (row == null || row.size() <= index || row.get(index) == null) {
+            return "";
+        }
+        return String.valueOf(row.get(index)).trim();
     }
 }
